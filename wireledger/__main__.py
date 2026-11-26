@@ -108,6 +108,7 @@ def main(argv=None):
             check.add_argument("--until", help="inclusive observer timestamp with timezone")
             check.add_argument("--status", choices=OBSERVATION_STATUSES, help="Match signed observation status before pagination")
             check.add_argument("--changes-only", action="store_true", help="omit unchanged samples while retaining full-history change context")
+            check.add_argument("--if-head", help="Require the exact verified history head from a prior timeline page")
             check.add_argument("--after-sequence", type=int, default=0, help="return matching samples strictly after this signed sequence")
             check.add_argument("--limit", type=int, help="return at most 1..1000 matching samples; full history is still verified")
     sampling = sub.add_parser("continuity", help="Report observer-clock sampling gaps, stale samples and clock reversals")
@@ -521,10 +522,17 @@ def main(argv=None):
             elif args.command == "report":
                 result["events"] = changes(records)
             elif args.command == "timeline":
+                head = result["head"]
+                if args.if_head is not None and args.if_head != head:
+                    raise ValueError("timeline history head differs from --if-head; restart from the first page")
                 result = timeline(records, at_observed_time=args.at_observed_time, host=args.host,
                                   port=args.port, vantage=args.vantage, since=args.since,
                                   until=args.until, changes_only=args.changes_only,
                                   after_sequence=args.after_sequence, limit=args.limit, status=args.status)
+                result["history_head"] = head
+                result["pagination_scope"] += (
+                    f" Verified history head: {head}. Pass it as --if-head to require the same signed history."
+                )
                 if args.html:
                     from .timeline_view import render_html
                     print(render_html(result, max_rows=args.max_rows))

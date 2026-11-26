@@ -101,7 +101,7 @@ def render_timeline(report):
 def render_csv(report):
     columns = ["sequence", "observed_at", "host", "port", "vantage", "status", "validity", "changes",
                "spki_sha256", "certificate_sha256", "peer_ip", "provenance", "time_policy",
-               "total_records", "matching_records", "has_more", "next_after_sequence", "scope"]
+               "total_records", "matching_records", "has_more", "next_after_sequence", "scope", "history_head"]
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow(columns)
@@ -115,6 +115,7 @@ def render_csv(report):
         return "'" + value if isinstance(value, str) and value else value
     for row in report["results"]:
         value = {**row, **{key: report[key] for key in ("time_policy", "total_records", "matching_records", "has_more", "next_after_sequence")},
+                 "history_head": report.get("history_head"),
                  "scope": "Observer-asserted samples; whole history verified. No independent path/freshness/attack verdict. See JSON for full filters and pagination scope."}
         writer.writerow([cell(value.get(key)) for key in columns])
     return output.getvalue()

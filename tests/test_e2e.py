@@ -505,11 +505,15 @@ class EndToEndTests(unittest.TestCase):
             raw = self.cli(*args, "--csv", raw=True)
             rows = list(csv.DictReader(io.StringIO(raw)))
             self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["history_head"], "'" + expected["history_head"])
             self.assertEqual(expected["total_records"], 4)
             self.assertEqual(expected["filters"]["status"], "connection-failed")
             self.assertEqual(expected["results"][0]["sequence"], 3)
             self.assertIn("status-changed", expected["results"][0]["changes"])
-            second = self.cli(*args, "--after-sequence", str(expected["next_after_sequence"]), "--json")
+            head = expected["history_head"]
+            self.assertEqual(head, self.cli("verify", ledger, "--public-key", public)["head"])
+            second = self.cli(*args, "--after-sequence", str(expected["next_after_sequence"]),
+                              "--if-head", head, "--json")
             self.assertEqual([row["sequence"] for row in second["results"]], [4])
             self.assertFalse(second["has_more"])
             self.assertEqual(int(rows[0]["sequence"]), expected["results"][0]["sequence"])
@@ -528,6 +532,29 @@ class EndToEndTests(unittest.TestCase):
             ledger.write_bytes(b"".join(canonical(row) + b"\n" for row in records))
             refused = self.cli(*args, "--csv", expected=1)
             self.assertIn("error", refused)
+
+    def test_timeline_pinned_page_refuses_a_valid_append(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "witness"
+            self.cli("init", state)
+            public = state / "witness.pub"
+            key = load_private(state / "witness.key")
+            ledger = state / "observations.jsonl"
+            sample = {"host": "fixture.test", "port": 443, "vantage": "local", "status": "connection-failed"}
+            append(ledger, key, sample)
+            append(ledger, key, sample)
+            args = ("timeline", ledger, "--public-key", public, "--limit", "1")
+            first = self.cli(*args, "--json")
+            append(ledger, key, sample)
+            persisted = ledger.read_bytes()
+            for output in ("--json", "--csv", "--html"):
+                error = self.cli(*args, "--after-sequence", "1", "--if-head", first["history_head"],
+                                 output, expected=1)
+                self.assertIn("timeline history head differs", error)
+            fresh = self.cli(*args, "--json")
+            self.assertEqual(fresh["total_records"], 3)
+            self.assertNotEqual(first["history_head"], fresh["history_head"])
+            self.assertEqual(ledger.read_bytes(), persisted)
 
     def test_bundle_capacity_preflight_preserves_claims_and_exact_fit_retries(self):
         # A smaller store ceiling in the actual CLI subprocess reaches the same

@@ -8,7 +8,7 @@ from .ledger import (append, canonical, compare_checkpoints, compare_verified_hi
                      record_hash, verify, ZERO)
 from .probe import changes, compare, observe
 from .evidence import audit, load_trust
-from .timeline import render_timeline, timeline
+from .timeline import OBSERVATION_STATUSES, render_timeline, timeline
 
 
 def main(argv=None):
@@ -106,6 +106,7 @@ def main(argv=None):
             check.add_argument("--vantage", help="exact observer vantage label")
             check.add_argument("--since", help="inclusive observer timestamp with timezone")
             check.add_argument("--until", help="inclusive observer timestamp with timezone")
+            check.add_argument("--status", choices=OBSERVATION_STATUSES, help="Match signed observation status before pagination")
             check.add_argument("--changes-only", action="store_true", help="omit unchanged samples while retaining full-history change context")
             check.add_argument("--after-sequence", type=int, default=0, help="return matching samples strictly after this signed sequence")
             check.add_argument("--limit", type=int, help="return at most 1..1000 matching samples; full history is still verified")
@@ -523,7 +524,7 @@ def main(argv=None):
                 result = timeline(records, at_observed_time=args.at_observed_time, host=args.host,
                                   port=args.port, vantage=args.vantage, since=args.since,
                                   until=args.until, changes_only=args.changes_only,
-                                  after_sequence=args.after_sequence, limit=args.limit)
+                                  after_sequence=args.after_sequence, limit=args.limit, status=args.status)
                 if args.html:
                     from .timeline_view import render_html
                     print(render_html(result, max_rows=args.max_rows))

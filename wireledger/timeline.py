@@ -9,9 +9,13 @@ from .evidence import parse_time, validate_evidence
 from .probe import changes
 
 
+OBSERVATION_STATUSES = ("verified", "verification-failed", "connection-failed", "error")
+
 def timeline(records, *, at_observed_time=False, now=None, host=None, port=None,
              vantage=None, since=None, until=None, changes_only=False,
-             after_sequence=0, limit=None):
+             after_sequence=0, limit=None, status=None):
+    if status is not None and status not in OBSERVATION_STATUSES:
+        raise ValueError("unknown timeline observation status")
     if type(after_sequence) is not int or after_sequence < 0:
         raise ValueError("after sequence must be a nonnegative integer")
     if limit is not None and (type(limit) is not int or not 1 <= limit <= 1000):
@@ -51,6 +55,7 @@ def timeline(records, *, at_observed_time=False, now=None, host=None, port=None,
         if ((host is not None and row["host"] != host)
                 or (port is not None and row["port"] != port)
                 or (vantage is not None and row["vantage"] != vantage)
+                or (status is not None and row["status"] != status)
                 or (changes_only and not row["changes"])):
             continue
         if lower or upper:
@@ -68,7 +73,8 @@ def timeline(records, *, at_observed_time=False, now=None, host=None, port=None,
             "pagination_scope": "Pages use signed sequence order after filtering. Each request verifies the whole supplied history and computes full-history changes; the display limit does not bound verification cost. Separate requests are not a locked snapshot or a proof against history substitution; retain an independently trusted checkpoint when required.",
             "filters": {"host": host, "port": port, "vantage": vantage,
                         "since": since, "until": until, "changes_only": changes_only,
-                        "after_sequence": after_sequence, "limit": limit},
+                        "after_sequence": after_sequence, "limit": limit,
+                        **({"status": status} if status is not None else {})},
             "selection_scope": "Full history verified before filtering; changes computed against all prior samples. Time filters use signed observer-asserted timestamps, inclusively.",
             "scope": "Certificate validity windows, not an independent path audit. Times and vantages are observer assertions; differences are not attack verdicts."}
 

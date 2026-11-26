@@ -496,15 +496,22 @@ class EndToEndTests(unittest.TestCase):
             ledger, public = state / "observations.jsonl", state / "witness.pub"
             key = load_private(state / "witness.key")
             label = '=SUM(1,2)\n"quoted"'
-            for index in range(3):
-                append(ledger, key, {"host": "fixture.test", "port": 443, "vantage": label, "status": "error",
+            for index, status in enumerate(("connection-failed", "verification-failed", "connection-failed", "connection-failed")):
+                append(ledger, key, {"host": "fixture.test", "port": 443, "vantage": label, "status": status,
                                      "observed_at": "2026-10-22T12:00:00Z", "error": str(index)})
             original = ledger.read_bytes()
-            args = ("timeline", ledger, "--public-key", public, "--host", "fixture.test", "--limit", "1", "--after-sequence", "1")
+            args = ("timeline", ledger, "--public-key", public, "--host", "fixture.test", "--limit", "1", "--after-sequence", "1", "--status", "connection-failed")
             expected = self.cli(*args, "--json")
             raw = self.cli(*args, "--csv", raw=True)
             rows = list(csv.DictReader(io.StringIO(raw)))
             self.assertEqual(len(rows), 1)
+            self.assertEqual(expected["total_records"], 4)
+            self.assertEqual(expected["filters"]["status"], "connection-failed")
+            self.assertEqual(expected["results"][0]["sequence"], 3)
+            self.assertIn("status-changed", expected["results"][0]["changes"])
+            second = self.cli(*args, "--after-sequence", str(expected["next_after_sequence"]), "--json")
+            self.assertEqual([row["sequence"] for row in second["results"]], [4])
+            self.assertFalse(second["has_more"])
             self.assertEqual(int(rows[0]["sequence"]), expected["results"][0]["sequence"])
             self.assertEqual(rows[0]["vantage"], "'" + label)
             self.assertEqual(rows[0]["host"], "'fixture.test")
@@ -517,7 +524,7 @@ class EndToEndTests(unittest.TestCase):
             self.assertTrue(empty.startswith("sequence,"))
             self.assertEqual(ledger.read_bytes(), original)
             records = [json.loads(line) for line in original.splitlines()]
-            records[0]["body"]["observation"]["host"] = "excluded-tampered.test"
+            records[1]["body"]["observation"]["host"] = "excluded-tampered.test"
             ledger.write_bytes(b"".join(canonical(row) + b"\n" for row in records))
             refused = self.cli(*args, "--csv", expected=1)
             self.assertIn("error", refused)

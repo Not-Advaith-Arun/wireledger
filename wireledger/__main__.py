@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -125,6 +126,7 @@ def main(argv=None):
     coverage.add_argument("--public-key", type=Path, required=True)
     coverage.add_argument("--checkpoint", type=Path)
     coverage.add_argument("--expected", type=Path, required=True, help="JSON array of host/port/vantage objects; no network calls")
+    coverage.add_argument("--expected-sha256", help="Require the exact byte digest of a separately retained expected manifest")
     coverage.add_argument("--after-sequence", type=int, default=0, help="Evaluate collection strictly after this signed sequence; full history still authenticated")
     coverage.add_argument("--attention-only", action="store_true", help="Omit expected groups whose latest sample is verified, keeping checked/omitted counts and unexpected groups")
     coverage.add_argument("--exact", action="store_true", help="Also require no endpoint/vantage groups outside the explicit expected manifest")
@@ -474,7 +476,17 @@ def main(argv=None):
             elif args.command == "coverage":
                 from .inventory import collection_coverage
                 from .ledger import _read, parse
-                result = collection_coverage(records, parse(_read(args.expected)), exact=args.exact, after_sequence=args.after_sequence, attention_only=args.attention_only)
+                expected_bytes = _read(args.expected)
+                policy_sha256 = hashlib.sha256(expected_bytes).hexdigest()
+                if args.expected_sha256 is not None and policy_sha256 != args.expected_sha256.lower():
+                    raise ValueError("expected manifest SHA-256 does not match --expected-sha256")
+                result = collection_coverage(records, parse(expected_bytes), exact=args.exact,
+                                             after_sequence=args.after_sequence, attention_only=args.attention_only)
+                result["expected_manifest_sha256"] = policy_sha256
+                result["expected_manifest_pin_checked"] = args.expected_sha256 is not None
+                result["scope"] += f" Expected manifest byte SHA-256: {policy_sha256}."
+                if args.expected_sha256 is not None:
+                    result["scope"] += " Matched the supplied reference. Trust in that reference is external."
                 code = 2 if result["needs_attention"] else 0
                 if args.policy_picker:
                     if args.html: raise ValueError('choose coverage HTML or policy picker, not both')

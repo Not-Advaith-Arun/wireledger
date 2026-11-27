@@ -1,4 +1,5 @@
 """Verify a new collection window without mistaking old signed samples for it."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -26,7 +27,21 @@ class CollectionWindowAcceptance(unittest.TestCase):
                 cli('observe-policy',state,'--expected',policy,'--connect-ip','127.0.0.1','--ca-file',ca)
                 ledger=state/'observations.jsonl';public=state/'witness.pub';original=ledger.read_bytes();saved=policy.read_bytes()
                 args=('coverage',ledger,'--public-key',public,'--expected',policy)
+                initial = cli(*args)
+                self.assertFalse(initial['needs_attention'])
+                pin = hashlib.sha256(saved).hexdigest()
+                self.assertEqual(initial['expected_manifest_sha256'], pin)
+                self.assertFalse(initial['expected_manifest_pin_checked'])
+                pinned = cli(*args, '--expected-sha256', pin.upper())
+                self.assertTrue(pinned['expected_manifest_pin_checked'])
+                self.assertEqual(initial['results'], pinned['results'])
+                policy.write_bytes(saved + b'\n')
                 self.assertFalse(cli(*args)['needs_attention'])
+                for mode in ('--html', '--policy-picker'):
+                    refused = cli(*args, '--expected-sha256', pin, mode, expected=1)
+                    self.assertEqual(refused.stdout, '')
+                    self.assertIn('manifest SHA-256', refused.stderr)
+                policy.write_bytes(saved)
                 empty=cli(*args,'--after-sequence','2',expected=2)
                 self.assertEqual((empty['total_records'],empty['selected_records']),(2,0))
                 self.assertEqual({r['collection_state'] for r in empty['results']},{'missing'})
@@ -42,5 +57,5 @@ class CollectionWindowAcceptance(unittest.TestCase):
                 self.assertEqual(ledger.read_bytes(),current);self.assertEqual(policy.read_bytes(),saved)
                 rows=current.splitlines();changed=json.loads(rows[0]);changed['body']['observation']['vantage']='forged'
                 rows[0]=json.dumps(changed).encode();damaged=b'\n'.join(rows)+b'\n';ledger.write_bytes(damaged)
-                cli(*args,'--after-sequence','2',expected=1)
+                cli(*args,'--after-sequence','2','--expected-sha256',pin,expected=1)
                 self.assertEqual(ledger.read_bytes(),damaged)

@@ -66,7 +66,9 @@ def timeline(records, *, at_observed_time=False, now=None, host=None, port=None,
     remaining = [row for row in selected if row["sequence"] > after_sequence]
     page = remaining if limit is None else remaining[:limit]
     more = len(page) < len(remaining)
-    return {"time_policy": "observer-asserted-time" if at_observed_time else "current-time",
+    policy = "current-time" if now is None else "fixed-time"
+    return {"time_policy": "observer-asserted-time" if at_observed_time else policy,
+            "validity_at": None if at_observed_time else current.isoformat(),
             "results": page, "total_records": len(rows), "selected_records": len(page),
             "matching_records": len(selected), "remaining_after_cursor": len(remaining),
             "has_more": more, "next_after_sequence": page[-1]["sequence"] if more else None,
@@ -87,6 +89,8 @@ def render_timeline(report):
              f"Page: {report['selected_records']} returned; {report['remaining_after_cursor']} after cursor; "
              f"{report['matching_records']} matching; next after sequence: {report['next_after_sequence']}",
              report["pagination_scope"]]
+    if report["validity_at"] is not None:
+        lines.append("Validity evaluated at " + report["validity_at"])
     for row in report["results"]:
         lines.append(f"#{row['sequence']} {quoted(row['observed_at'])} "
                      f"{quoted(row['host'])}:{row['port']} vantage={quoted(row['vantage'])}")
@@ -101,7 +105,7 @@ def render_timeline(report):
 def render_csv(report):
     columns = ["sequence", "observed_at", "host", "port", "vantage", "status", "validity", "changes",
                "spki_sha256", "certificate_sha256", "peer_ip", "provenance", "time_policy",
-               "total_records", "matching_records", "has_more", "next_after_sequence", "scope", "history_head"]
+               "total_records", "matching_records", "has_more", "next_after_sequence", "scope", "history_head", "validity_at"]
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow(columns)
@@ -116,6 +120,7 @@ def render_csv(report):
     for row in report["results"]:
         value = {**row, **{key: report[key] for key in ("time_policy", "total_records", "matching_records", "has_more", "next_after_sequence")},
                  "history_head": report.get("history_head"),
+                 "validity_at": report.get("validity_at"),
                  "scope": "Observer-asserted samples; whole history verified. No independent path/freshness/attack verdict. See JSON for full filters and pagination scope."}
         writer.writerow([cell(value.get(key)) for key in columns])
     return output.getvalue()

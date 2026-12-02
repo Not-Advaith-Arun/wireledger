@@ -96,7 +96,9 @@ def main(argv=None):
             check.add_argument("--sequence", type=int, required=True)
             check.add_argument("--json", action="store_true", help="Include captured-chain metadata/scope; default emits public PEM certificates only")
         if command == "timeline":
-            check.add_argument("--at-observed-time", action="store_true")
+            clock = check.add_mutually_exclusive_group()
+            clock.add_argument("--at-observed-time", action="store_true")
+            clock.add_argument("--validity-at", help="Use one explicit timezone-aware instant for certificate validity windows")
             output = check.add_mutually_exclusive_group()
             output.add_argument("--json", action="store_true", help="emit structured timeline data")
             output.add_argument("--html", action="store_true", help="emit a static local review, excluding signing keys/certificate bodies")
@@ -537,7 +539,9 @@ def main(argv=None):
                 head = result["head"]
                 if args.if_head is not None and args.if_head != head:
                     raise ValueError("timeline history head differs from --if-head; restart from the first page")
-                result = timeline(records, at_observed_time=args.at_observed_time, host=args.host,
+                from .evidence import parse_time
+                validity_at = parse_time(args.validity_at) if args.validity_at is not None else None
+                result = timeline(records, at_observed_time=args.at_observed_time, now=validity_at, host=args.host,
                                   port=args.port, vantage=args.vantage, since=args.since,
                                   until=args.until, changes_only=args.changes_only,
                                   after_sequence=args.after_sequence, limit=args.limit, status=args.status)
@@ -545,6 +549,10 @@ def main(argv=None):
                 result["pagination_scope"] += (
                     f" Verified history head: {head}. Pass it as --if-head to require the same signed history."
                 )
+                if result["validity_at"] is not None:
+                    result["pagination_scope"] += (
+                        f" Validity evaluated at {result['validity_at']}. Pass it as --validity-at to reuse this instant."
+                    )
                 if args.html:
                     from .timeline_view import render_html
                     print(render_html(result, max_rows=args.max_rows))

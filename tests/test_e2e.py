@@ -100,6 +100,18 @@ class EndToEndTests(unittest.TestCase):
             self.assertTrue(self.cli("audit", ledger, "--public-key", public, "--ca-file", ca_link)["ok"])
             timeline = self.cli("timeline", ledger, "--public-key", public, "--json", "--at-observed-time")
             self.assertEqual(timeline["total_records"], 2)
+            fixed_args = ("timeline", ledger, "--public-key", public, "--json")
+            replay_at = timeline["results"][0]["observed_at"]
+            fixed = self.cli(*fixed_args, "--validity-at", replay_at, "--limit", "1")
+            replay = self.cli(*fixed_args, "--validity-at", fixed["validity_at"],
+                              "--if-head", fixed["history_head"], "--after-sequence", "1")
+            self.assertEqual(fixed["time_policy"], "fixed-time")
+            self.assertEqual(fixed["results"][0]["verification_time"], replay["results"][0]["verification_time"])
+            self.assertEqual(fixed["results"][0]["validity"], "within-validity-window")
+            expired = self.cli(*fixed_args, "--validity-at", "2099-01-01T00:00:00Z")
+            self.assertEqual(expired["results"][0]["validity"], "expired")
+            self.cli(*fixed_args, "--validity-at", "2026-12-04T12:00:00", expected=1)
+            self.cli(*fixed_args, "--validity-at", replay_at, "--at-observed-time", expected=2)
             first_page = self.cli("timeline", ledger, "--public-key", public, "--json", "--limit", "1", "--at-observed-time")
             self.assertEqual(first_page["matching_records"], 2)
             self.assertEqual(first_page["remaining_after_cursor"], 2)
